@@ -1,9 +1,9 @@
-const express = require('express');
-const Groq = require('groq-sdk');
-const Plan = require('../models/plan');
+import { Router } from 'express';
+import Plan from '../models/plan';
+import { chatJSON } from '../lib/llm';
+import type { PlanData } from '../types';
 
-const router = express.Router();
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const router = Router();
 
 router.post('/', async (req, res) => {
   const { subject, days, hours, level, syllabus } = req.body;
@@ -44,31 +44,18 @@ Generate exactly ${days} days.
 `;
 
   try {
-    const completion = await groq.chat.completions.create({
-      model: 'openai/gpt-oss-120b',
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.7,
-      max_tokens: 1500,
-      response_format: { type: "json_object" }
-    });
-
-    const rawText = completion.choices[0].message.content;
-    const cleanJson = rawText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-    const planData = JSON.parse(cleanJson);
-
+    const planData = await chatJSON<PlanData>(prompt, 0.7);
     const savedPlan = await Plan.create({
       subject,
-      daysLeft: parseInt(days),
-      hoursPerDay: parseInt(hours),
+      daysLeft: parseInt(days, 10),
+      hoursPerDay: parseInt(hours, 10),
       planData,
     });
-
     return res.json({ id: savedPlan._id, ...planData });
-
   } catch (err) {
-    console.error('Error:', err.message);
+    console.error('Error:', (err as Error).message);
     return res.status(500).json({ error: 'Failed to generate plan' });
   }
 });
 
-module.exports = router;
+export default router;

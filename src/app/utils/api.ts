@@ -48,3 +48,33 @@ export async function getDayExplanation(planId: string, dayNumber: string) {
   if (!res.ok) throw new Error('Failed to fetch explanation');
   return res.json();
 }
+async function readJson(res: Response) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+export async function uploadNotes(planId: string, file: File): Promise<{ source: string; chunks: number }> {
+  const isPdf = file.name.toLowerCase().endsWith('.pdf');
+  const url = `${BASE}/plans/${planId}/notes?name=${encodeURIComponent(file.name)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': isPdf ? 'application/pdf' : 'application/json' },
+    body: isPdf ? file : JSON.stringify({ text: await file.text(), source: file.name }),
+  });
+  return readJson(res);
+}
+
+export interface NotesAnswer {
+  answer: string;
+  sources: { source: string; preview: string }[];
+}
+
+export async function askNotes(planId: string, question: string): Promise<NotesAnswer> {
+  const res = await fetch(`${BASE}/plans/${planId}/notes/ask`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question }),
+  });
+  return readJson(res);
+}
