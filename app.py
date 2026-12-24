@@ -1,4 +1,4 @@
-# AIzaSyCAR7cHFoDqSUNr-OGrilkl6ZWzNWLRmRc
+
 from flask import Flask, render_template, request
 from ai_helper import generate_study_plan
 
