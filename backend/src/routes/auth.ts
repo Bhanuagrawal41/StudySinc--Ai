@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Router, type Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -32,6 +33,11 @@ function clearAuthCookie(res: Response) {
     sameSite: 'lax',
     path: '/',
   });
+}
+
+function getFrontendUrl() {
+  const raw = process.env.FRONTEND_URL || 'http://localhost:5173';
+  return raw.split(',')[0].trim().replace(/\/+$/, '');
 }
 
 router.post('/signup', async (req, res) => {
@@ -70,6 +76,9 @@ router.post('/login', async (req, res) => {
     if (!user) {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
+    if (!user.passwordHash) {
+      return res.status(401).json({ error: 'This account uses Google Sign-In. Please continue with Google.' });
+    }
 
     const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
     if (!valid) {
@@ -100,6 +109,113 @@ router.get('/me', requireAuth, async (req: AuthRequest, res) => {
   } catch (err) {
     console.error('Auth me error:', (err as Error).message);
     return res.status(500).json({ error: 'Failed to load current user' });
+  }
+});
+
+// Start Google OAuth 2.0 sign-in flow
+router.get('/google', (_req, res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const frontendUrl = getFrontendUrl();
+
+  if (!clientId || !clientSecret) {
+    return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent('Google sign-in is not configured on the server yet.')}`);
+  }
+
+  const state = crypto.randomBytes(16).toString('hex');
+  res.cookie('oauth_state', state, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 10 * 60 * 1000,
+    path: '/',
+  });
+
+  const redirectUri = `${frontendUrl}/api/auth/google/callback`;
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    prompt: 'select_account',
+  });
+
+  return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+
+// Handle Google OAuth 2.0 callback
+router.get('/google/callback', async (req, res) => {
+  const frontendUrl = getFrontendUrl();
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const state = typeof req.query.state === 'string' ? req.query.state : '';
+  const expectedState = req.cookies?.oauth_state;
+
+  res.clearCookie('oauth_state', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+  });
+
+  if (!code || !state || !expectedState || state !== expectedState) {
+    return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent('Google sign-in failed or expired. Please try again.')}`);
+  }
+
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  if (!clientId || !clientSecret) {
+    return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent('Google sign-in is not configured.')}`);
+  }
+
+  try {
+    const redirectUri = `${frontendUrl}/api/auth/google/callback`;
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      }),
+    });
+
+    if (!tokenRes.ok) {
+      throw new Error(`Token exchange failed (${tokenRes.status})`);
+    }
+    const tokenData = (await tokenRes.json()) as { access_token?: string };
+    if (!tokenData.access_token) {
+      throw new Error('Missing access_token from Google');
+    }
+
+    const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    if (!userRes.ok) {
+      throw new Error(`Userinfo failed (${userRes.status})`);
+    }
+    const profile = (await userRes.json()) as { sub?: string; email?: string; email_verified?: boolean };
+
+    if (!profile.sub || !profile.email || !profile.email_verified) {
+      return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent('Google account email is not verified.')}`);
+    }
+
+    const email = profile.email.toLowerCase();
+    let user = await User.findOne({ $or: [{ googleId: profile.sub }, { email }] });
+    if (!user) {
+      user = await User.create({ email, googleId: profile.sub });
+    } else if (!user.googleId) {
+      user.googleId = profile.sub;
+      await user.save();
+    }
+
+    setAuthCookie(res, String(user._id));
+    return res.redirect(`${frontendUrl}/`);
+  } catch (err) {
+    console.error('Google OAuth callback error:', (err as Error).message);
+    return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent('Google sign-in failed. Please try again.')}`);
   }
 });
 

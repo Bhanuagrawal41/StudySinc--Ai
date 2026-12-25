@@ -14,17 +14,17 @@ app.set('trust proxy', 1);
 
 const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
   .split(',')
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 app.use(
   cors({
     origin: (origin, callback) => {
       // Allow same-origin / server-to-server requests with no Origin header, or whitelisted origins
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || allowedOrigins.includes(origin.replace(/\/+$/, ''))) {
         return callback(null, true);
       }
-      return callback(new Error('Not allowed by CORS'));
+      return callback(new Error(`Origin ${origin} not allowed by CORS`));
     },
     credentials: true,
   })
@@ -57,5 +57,13 @@ app.use('/api/generate-plan', aiLimiter, generateRoute);
 app.use('/api/plans/:id/day/:dayNumber/explain', aiLimiter);
 app.use('/api/plans/:id/notes', aiLimiter, notesRoute);
 app.use('/api/plans', plansRoute);
+
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err.message.includes('CORS')) {
+    return res.status(403).json({ error: err.message });
+  }
+  console.error('Unhandled error:', err.message);
+  return res.status(500).json({ error: 'Internal server error' });
+});
 
 export default app;

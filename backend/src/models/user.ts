@@ -2,7 +2,8 @@ import mongoose, { Schema } from 'mongoose';
 
 export interface IUser {
   email: string;
-  passwordHash: string;
+  passwordHash?: string;
+  googleId?: string;
   createdAt: Date;
 }
 
@@ -14,7 +15,8 @@ const UserSchema = new Schema<IUser>({
     lowercase: true,
     trim: true,
   },
-  passwordHash: { type: String, required: true },
+  passwordHash: { type: String },
+  googleId: { type: String, unique: true, sparse: true },
   createdAt: { type: Date, default: Date.now },
 });
 
