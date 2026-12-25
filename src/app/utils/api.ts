@@ -46,12 +46,23 @@ export async function getMe(): Promise<{ user: AuthUser }> {
   return readJson(res);
 }
 
+export async function parsePdf(file: File): Promise<{ text: string; source: string }> {
+  const res = await fetch(`${BASE}/generate-plan/parse-pdf?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/pdf' },
+    body: file,
+  });
+  return readJson(res);
+}
+
 export async function generatePlan(data: {
   subject: string;
   days: string;
   hours: string;
   level: string;
   syllabus: string;
+  notesText?: string;
 }) {
   const res = await fetch(`${BASE}/generate-plan`, {
     method: 'POST',
