@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Outlet, Link, useLocation } from "react-router";
+import { Outlet, Link, useLocation, useNavigate } from "react-router";
 import {
-  BookOpen,
   Calendar,
   LayoutDashboard,
   Sparkles,
@@ -9,9 +8,11 @@ import {
   Leaf,
   Menu,
   X,
+  LogOut,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { useAuth } from "../context/AuthContext";
 
 function cn(...inputs: (string | undefined | null | false)[]) {
   return twMerge(clsx(inputs));
@@ -19,6 +20,8 @@ function cn(...inputs: (string | undefined | null | false)[]) {
 
 export function Layout() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navigation = [
@@ -33,13 +36,22 @@ export function Layout() {
     { name: "Settings", href: "/settings", icon: Settings, match: (p: string) => p === "/settings" },
   ];
 
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
+
+  const userInitial = user?.email?.[0]?.toUpperCase() || "S";
+
   const SidebarContent = () => (
     <>
       <div className="px-5 pt-6 pb-5">
         <Link to="/" onClick={() => setMobileOpen(false)} className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-soft-peach flex items-center justify-center text-coral-deep shadow-xs">
-            <BookOpen className="w-5 h-5" />
-          </div>
+          <img
+            src="/logo.jpg"
+            alt="StudySync AI"
+            className="w-10 h-10 rounded-2xl object-cover border border-paper-beige shadow-xs"
+          />
           <div>
             <span className="block font-headline font-semibold text-lg leading-tight text-on-surface">
               StudySync AI
@@ -89,14 +101,28 @@ export function Layout() {
           </p>
         </div>
 
-        <div className="pt-3 border-t border-paper-beige flex items-center gap-3 px-1">
-          <div className="w-9 h-9 rounded-full bg-sage-green flex items-center justify-center text-olive-deep font-label font-bold text-sm">
-            S
+        <div className="pt-3 border-t border-paper-beige flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-full bg-sage-green flex items-center justify-center text-olive-deep font-label font-bold text-sm flex-shrink-0">
+              {userInitial}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-on-surface truncate">
+                {user?.email || "Scholar"}
+              </p>
+              <p className="text-[11px] text-secondary-text truncate">Signed in</p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-on-surface truncate">Scholar Desk</p>
-            <p className="text-xs text-secondary-text truncate">Engineering • StudySync</p>
-          </div>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Log out"
+            aria-label="Log out"
+            className="p-2 rounded-full text-secondary-text hover:text-error hover:bg-error-container/60 transition-colors flex-shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </>
@@ -134,9 +160,11 @@ export function Layout() {
         {/* Mobile Header */}
         <header className="md:hidden h-16 bg-surface border-b border-paper-beige flex items-center px-4 justify-between">
           <Link to="/" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-soft-peach flex items-center justify-center text-coral-deep">
-              <BookOpen className="w-4 h-4" />
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="StudySync AI"
+              className="w-8 h-8 rounded-xl object-cover border border-paper-beige"
+            />
             <span className="font-headline font-semibold text-lg text-on-surface">StudySync AI</span>
           </Link>
           <button

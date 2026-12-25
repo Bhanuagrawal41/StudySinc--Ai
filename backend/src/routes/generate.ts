@@ -1,16 +1,27 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
+import { z } from 'zod';
 import Plan from '../models/plan';
 import { chatJSON } from '../lib/llm';
 import type { PlanData } from '../types';
+import { requireAuth, type AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
-router.post('/', async (req, res) => {
-  const { subject, days, hours, level, syllabus } = req.body;
+const generateSchema = z.object({
+  subject: z.string().trim().min(1, 'Subject is required').max(200),
+  days: z.coerce.number().int().min(1, 'Days must be at least 1').max(90, 'Days must be at most 90'),
+  hours: z.coerce.number().int().min(1, 'Hours must be at least 1').max(24, 'Hours must be at most 24'),
+  level: z.string().trim().min(1).max(200).optional().default('Starting from scratch (Crash Course)'),
+  syllabus: z.string().trim().min(1, 'Syllabus is required').max(15000),
+});
 
-  if (!subject || !days || !hours || !syllabus) {
-    return res.status(400).json({ error: 'Missing required fields' });
+router.post('/', requireAuth, async (req: AuthRequest, res: Response) => {
+  const parsed = generateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Missing or invalid fields' });
   }
+
+  const { subject, days, hours, level, syllabus } = parsed.data;
 
   const prompt = `
 You are an expert study planner for engineering students.
@@ -46,9 +57,10 @@ Generate exactly ${days} days.
   try {
     const planData = await chatJSON<PlanData>(prompt, 0.7);
     const savedPlan = await Plan.create({
+      userId: req.userId,
       subject,
-      daysLeft: parseInt(days, 10),
-      hoursPerDay: parseInt(hours, 10),
+      daysLeft: days,
+      hoursPerDay: hours,
       planData,
     });
     return res.json({ id: savedPlan._id, ...planData });
